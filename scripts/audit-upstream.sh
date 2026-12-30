@@ -12,7 +12,7 @@ if [ -z "$BASE" ] || [ -z "$TARGET" ]; then
   exit 2
 fi
 
-ALLOWED_HOSTS=" wpg-api.biligame.com as.hypergryph.com ak-conf.hypergryph.com game-config.hypergryph.com ak-gs-b.hypergryph.com game.bilibili.com raw.githubusercontent.com github.com www.w3.org dl.naptila.cc fsf.org gnu.org "
+ALLOWED_HOSTS=" wpg-api.biligame.com as.hypergryph.com ak-conf.hypergryph.com game-config.hypergryph.com ak-gs-b.hypergryph.com game.bilibili.com raw.githubusercontent.com fastly.jsdelivr.net gcore.jsdelivr.net cdn.jsdelivr.net github.com www.w3.org dl.naptila.cc fsf.org gnu.org "
 ALLOWED_MITM=" ak-conf.hypergryph.com game-config.hypergryph.com as.hypergryph.com wpg-api.biligame.com "
 UPSTREAM_REPO="Naptila/arknights-ios-bilibili"
 
@@ -55,6 +55,15 @@ while IFS= read -r f; do
       warn "$f: raw 链接指向第三方仓库 $rr"
     fi
   done < <(printf '%s\n' "$content" | grep -oE 'raw\.githubusercontent\.com/[^/"'"'"'[:space:]]+/[^/"'"'"'[:space:]]+' | sed 's#^raw\.githubusercontent\.com/##' | sort -u)
+
+  # 2b) jsDelivr 镜像链接同样只允许指向上游仓库或本仓库
+  while IFS= read -r jr; do
+    [ -n "$jr" ] || continue
+    case "$jr" in *'$'*|*'{'*) continue ;; esac
+    if [ "$jr" != "$UPSTREAM_REPO" ] && [ "$jr" != "$OWN_REPO" ]; then
+      warn "$f: jsDelivr 链接指向第三方仓库 $jr"
+    fi
+  done < <(printf '%s\n' "$content" | grep -oE '(fastly|gcore|cdn)\.jsdelivr\.net/gh/[^/@[:space:]"'"'"']+/[^/@[:space:]"'"'"']+@' | sed -E 's#^[a-z]+\.jsdelivr\.net/gh/##; s#@$##' | sort -u)
 
   # 3) hostname / MITM 拦截范围
   while IFS= read -r hline; do
