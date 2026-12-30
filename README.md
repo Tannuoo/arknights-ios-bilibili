@@ -1,3 +1,8 @@
+自用，本项目复制自Naptila。
+用于本地托管。
+
+
+
 # arknights-ios-bilibili
 
 > [!WARNING]
