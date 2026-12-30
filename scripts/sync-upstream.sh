@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 安全同步上游：先展示上游新增提交与完整 Diff，人工确认后才合并；
-# 合并后自动把升级上来的配置里的上游 raw 链接重新改写为自己仓库的链接。
+# 安全同步上游：先展示上游新增提交与完整 Diff，并自动审计变更；
+# 人工确认后才合并，合并后自动把上游配置里的 raw 链接重新改写为自己仓库的链接。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,7 +15,7 @@ CONFIG_FILES=(
   proxypin/arknights-ios-bilibili.json
 )
 
-echo "== 1/4 获取上游更新 =="
+echo "== 1/5 获取上游更新 =="
 git fetch "$UPSTREAM_REMOTE" --prune
 
 if ! git rev-parse --verify --quiet "${UPSTREAM_REMOTE}/${BRANCH}" >/dev/null; then
@@ -24,30 +24,47 @@ if ! git rev-parse --verify --quiet "${UPSTREAM_REMOTE}/${BRANCH}" >/dev/null; t
 fi
 
 BASE="$(git merge-base HEAD "${UPSTREAM_REMOTE}/${BRANCH}")"
-if git diff --quiet "$BASE" "${UPSTREAM_REMOTE}/${BRANCH}"; then
+TARGET="${UPSTREAM_REMOTE}/${BRANCH}"
+if git diff --quiet "$BASE" "$TARGET"; then
   echo "上游没有新提交，无需同步。"
   exit 0
 fi
 
 echo
-echo "== 2/4 上游新增提交 =="
-git log --oneline --no-merges "${BASE}..${UPSTREAM_REMOTE}/${BRANCH}"
+echo "== 2/5 上游新增提交 =="
+git log --oneline --no-merges "${BASE}..${TARGET}"
 
 echo
-echo "== 3/4 上游变更 Diff（请逐项审核，重点看脚本中的域名、请求目标、凭据处理）=="
-git --no-pager diff --stat "$BASE" "${UPSTREAM_REMOTE}/${BRANCH}"
-git --no-pager diff "$BASE" "${UPSTREAM_REMOTE}/${BRANCH}" | tee "$REVIEW_FILE"
+echo "== 3/5 上游变更 Diff（请逐项审核）=="
+git --no-pager diff --stat "$BASE" "$TARGET"
+git --no-pager diff "$BASE" "$TARGET" | tee "$REVIEW_FILE"
 
 echo
-read -r -p "以上变更已人工核对无误？确认合并请输入 y [y/N] " answer
-case "$answer" in
-  y|Y|yes|YES) ;;
-  *) echo "已取消，未做任何更改。完整 Diff 已保存到 ${REVIEW_FILE}"; exit 1 ;;
-esac
+echo "== 4/5 自动审计（域名/链接归属/MITM 范围/混淆/凭据/新增文件）=="
+set +e
+bash scripts/audit-upstream.sh "$BASE" "$TARGET"
+AUDIT_RC=$?
+set -e
 
 echo
-echo "== 4/4 合并 =="
-if ! git merge --no-edit "${UPSTREAM_REMOTE}/${BRANCH}"; then
+if [ "$AUDIT_RC" -ne 0 ]; then
+  echo "!!! 审计有警告：请逐条核对上面的 [WARN] 并对照 Diff 确认无害后，输入完整单词 yes 继续合并"
+  read -r -p "输入 yes 继续合并，其他任意输入取消 [取消] " answer
+  if [ "$answer" != "yes" ]; then
+    echo "已取消，未做任何更改。完整 Diff 已保存到 ${REVIEW_FILE}"
+    exit 1
+  fi
+else
+  read -r -p "以上变更已人工核对无误？确认合并请输入 y [y/N] " answer
+  case "$answer" in
+    y|Y|yes|YES) ;;
+    *) echo "已取消，未做任何更改。完整 Diff 已保存到 ${REVIEW_FILE}"; exit 1 ;;
+  esac
+fi
+
+echo
+echo "== 5/5 合并 =="
+if ! git merge --no-edit "$TARGET"; then
   echo "出现合并冲突，尝试对配置文件自动采用上游版本（随后会重新改写 raw 链接）..."
   UNMERGED="$(git diff --name-only --diff-filter=U)"
   for f in "${CONFIG_FILES[@]}"; do
